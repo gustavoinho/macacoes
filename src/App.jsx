@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import "./style.css";
 import jsPDF from "jspdf";
 import Scanner from "../src/components/Scanner";
@@ -24,6 +24,7 @@ export default function App() {
   const [dark, setDark] = useState(false);
 
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState("");
+  const ultimoSnapshotSalvo = useRef(null);
 
   const [showPDFModal, setShowPDFModal] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -43,8 +44,18 @@ export default function App() {
   useEffect(() => {
     const dados = loadItems();
 
-    setItems(Array.isArray(dados) ? dados : []);
-    setUsageHistory(loadUsageHistory());
+    const dadosSeguros = Array.isArray(dados) ? dados : [];
+    const historicoCarregado = loadUsageHistory();
+
+    setItems(dadosSeguros);
+    setUsageHistory(historicoCarregado);
+
+    // Guarda o estado inicial sem considerá-lo uma alteração.
+    // Assim, abrir/recarregar o app não muda a data da atualização.
+    ultimoSnapshotSalvo.current = JSON.stringify({
+      items: dadosSeguros,
+      usageHistory: historicoCarregado,
+    });
 
     const ultima = localStorage.getItem(STORAGE_UPDATE_KEY);
 
@@ -62,18 +73,27 @@ export default function App() {
   useEffect(() => {
     if (!loaded) return;
 
+    // Continua salvando os dados normalmente.
     saveItems(items);
-
-    const agora = new Date().toISOString();
-
-    localStorage.setItem(STORAGE_UPDATE_KEY, agora);
-    setUltimaAtualizacao(agora);
-  }, [items, loaded]);
-
-  useEffect(() => {
-    if (!loaded) return;
     saveUsageHistory(usageHistory);
-  }, [usageHistory, loaded]);
+
+    // Compara os dados atuais com o último estado salvo.
+    // Só registra atualização quando algum dado realmente mudou.
+    const snapshotAtual = JSON.stringify({ items, usageHistory });
+
+    if (ultimoSnapshotSalvo.current === null) {
+      ultimoSnapshotSalvo.current = snapshotAtual;
+      return;
+    }
+
+    if (ultimoSnapshotSalvo.current !== snapshotAtual) {
+      const agora = new Date().toISOString();
+
+      localStorage.setItem(STORAGE_UPDATE_KEY, agora);
+      setUltimaAtualizacao(agora);
+      ultimoSnapshotSalvo.current = snapshotAtual;
+    }
+  }, [items, usageHistory, loaded]);
 
   /* =========================================================
      FORMATAR DATA/HORA
