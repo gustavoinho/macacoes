@@ -1486,3 +1486,133 @@ button {
     flex-direction: column;
   }
 }
+
+/* =========================================================
+   HISTÓRICO DE USO
+========================================================= */
+
+.history-panel {
+  margin-top: 18px;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.history-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 16px;
+}
+
+.history-header h2 {
+  margin: 4px 0 5px;
+  color: var(--text);
+  font-size: 22px;
+}
+
+.history-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.history-search {
+  margin-bottom: 14px;
+}
+
+.history-search input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  outline: 0;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.history-search input:focus {
+  border-color: rgba(8, 127, 124, 0.55);
+  box-shadow: 0 0 0 4px rgba(8, 127, 124, 0.08);
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.history-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.history-entry-main,
+.history-entry-person {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.history-entry-main strong {
+  color: var(--primary);
+  font-size: 14px;
+}
+
+.history-entry-person {
+  text-align: right;
+}
+
+.history-entry-person strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.history-entry span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.history-action {
+  background: rgba(139, 92, 246, 0.12);
+  color: #8053db;
+}
+
+.app.dark .history-search input {
+  background: #0f1722;
+}
+
+.app.dark .history-entry {
+  background: #101923;
+}
+
+.app.dark .history-action {
+  background: rgba(139, 92, 246, 0.2);
+  color: #b49aff;
+}
+
+@media (max-width: 760px) {
+  .history-header {
+    flex-direction: column;
+  }
+
+  .history-entry {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .history-entry-person {
+    text-align: left;
+  }
+}

@@ -2,12 +2,15 @@ import { useState, useEffect } from "react";
 import "./style.css";
 import jsPDF from "jspdf";
 import Scanner from "../src/components/Scanner";
-import { loadItems, saveItems } from "./storage";
+import { loadItems, saveItems, loadUsageHistory, saveUsageHistory } from "./storage";
 
 const STORAGE_UPDATE_KEY = "macacoes_ultima_atualizacao";
 
 export default function App() {
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState([]); // pilha de desfazer
+  const [usageHistory, setUsageHistory] = useState([]);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyCodeFilter, setHistoryCodeFilter] = useState("");
   const [filtroDataFinal, setFiltroDataFinal] = useState("");
   const [items, setItems] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -41,6 +44,7 @@ export default function App() {
     const dados = loadItems();
 
     setItems(Array.isArray(dados) ? dados : []);
+    setUsageHistory(loadUsageHistory());
 
     const ultima = localStorage.getItem(STORAGE_UPDATE_KEY);
 
@@ -65,6 +69,11 @@ export default function App() {
     localStorage.setItem(STORAGE_UPDATE_KEY, agora);
     setUltimaAtualizacao(agora);
   }, [items, loaded]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    saveUsageHistory(usageHistory);
+  }, [usageHistory, loaded]);
 
   /* =========================================================
      FORMATAR DATA/HORA
@@ -120,8 +129,8 @@ export default function App() {
      HISTÓRICO / DESFAZER
   ========================================================= */
 
-  const salvarHistorico = (listaAtual) => {
-    setHistory((prev) => [...prev, listaAtual]);
+  const salvarHistorico = () => {
+    setHistory((prev) => [...prev, { items, usageHistory }]);
   };
 
   const desfazer = () => {
@@ -132,7 +141,8 @@ export default function App() {
 
     const ultima = history[history.length - 1];
 
-    setItems(ultima);
+    setItems(ultima.items);
+    setUsageHistory(ultima.usageHistory || []);
     setHistory((prev) => prev.slice(0, -1));
   };
 
@@ -141,7 +151,7 @@ export default function App() {
   ========================================================= */
 
   const exportJSON = () => {
-    const data = JSON.stringify(items, null, 2);
+    const data = JSON.stringify({ versao: 2, items, historicoUso: usageHistory }, null, 2);
 
     const blob = new Blob([data], {
       type: "application/json",
@@ -175,8 +185,15 @@ export default function App() {
         const data = JSON.parse(event.target.result);
 
         if (Array.isArray(data)) {
-          salvarHistorico(items);
+          // Compatibilidade com backups antigos (somente lista de macacões).
+          salvarHistorico();
           setItems(data);
+          alert("Backup antigo importado. O histórico anterior foi mantido.");
+        } else if (data && Array.isArray(data.items)) {
+          salvarHistorico();
+          setItems(data.items);
+          setUsageHistory(Array.isArray(data.historicoUso) ? data.historicoUso : []);
+          alert("Backup importado com macacões e histórico de uso!");
         } else {
           alert("Arquivo inválido!");
         }
@@ -226,7 +243,7 @@ export default function App() {
       setSearch(codigo);
       setTab("todos");
 
-      salvarHistorico(items);
+      salvarHistorico();
 
       setScanning(false);
       return;
@@ -278,6 +295,29 @@ export default function App() {
   };
 
   /* =========================================================
+     REGISTRAR CADA RETIRADA PARA USO
+  ========================================================= */
+
+  const registrarUso = (item, nome, data) => {
+    const nomeLimpo = String(nome || "").trim();
+    if (!nomeLimpo) return;
+    const dataUso = data || new Date().toISOString().slice(0, 10);
+    setUsageHistory((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        itemId: item.id,
+        numero: item.numero || "",
+        codigo: item.codigo || "",
+        tamanho: item.tamanho || "",
+        nome: nomeLimpo,
+        data: dataUso,
+        registradoEm: new Date().toISOString(),
+      },
+    ]);
+  };
+
+  /* =========================================================
      ADICIONAR / EDITAR
   ========================================================= */
 
@@ -306,38 +346,48 @@ export default function App() {
       return;
     }
 
-    salvarHistorico(items);
+    const destinoStatus = ["estoque", "lavagem", "uso", "perdidos"].includes(tab) ? tab : "estoque";
+    if (destinoStatus === "uso" && !String(form.nome || "").trim()) {
+      alert("Informe o nome de quem está usando o macacão.");
+      return;
+    }
+
+    salvarHistorico();
 
     if (editingId) {
-      setItems(
-        items.map((i) =>
-          i.id === editingId
-            ? {
-                ...i,
-                ...form,
-                nome: tab === "uso" ? form.nome : i.nome || "",
-                codigo: codigoLimpo,
-              }
-            : i
-        )
-      );
+      const original = items.find((i) => i.id === editingId);
+      const atualizado = {
+        ...original,
+        ...form,
+        nome: destinoStatus === "uso" ? form.nome.trim() : (original?.nome || ""),
+        codigo: codigoLimpo,
+        status: destinoStatus === "perdidos" ? (original?.status || "estoque") : destinoStatus,
+        lastStatus: destinoStatus === "perdidos" ? (original?.lastStatus || "estoque") : destinoStatus,
+        perdido: destinoStatus === "perdidos" ? true : (original?.perdido || false),
+      };
+      setItems(items.map((i) => i.id === editingId ? atualizado : i));
+
+      if (destinoStatus === "uso" && original?.status !== "uso") {
+        registrarUso(atualizado, form.nome, form.data);
+      } else if (destinoStatus === "uso" && original?.status === "uso" &&
+                 String(original?.nome || "").trim() !== String(form.nome || "").trim()) {
+        registrarUso(atualizado, form.nome, form.data);
+      }
 
       setEditingId(null);
     } else {
-      setItems([
-        ...items,
-        {
-          ...form,
-          codigo: codigoLimpo,
-          nome: tab === "uso" ? form.nome : "",
-          status: tab === "todos" ? "estoque" : tab,
-          perdido: tab === "perdidos",
-          lastStatus:
-            tab === "perdidos" ? "estoque" : tab,
-          devolvidoArmario: false,
-          id: Date.now(),
-        },
-      ]);
+      const novoItem = {
+        ...form,
+        codigo: codigoLimpo,
+        nome: destinoStatus === "uso" ? form.nome.trim() : "",
+        status: destinoStatus === "perdidos" ? "estoque" : destinoStatus,
+        perdido: destinoStatus === "perdidos",
+        lastStatus: destinoStatus === "perdidos" ? "estoque" : destinoStatus,
+        devolvidoArmario: false,
+        id: Date.now(),
+      };
+      setItems([...items, novoItem]);
+      if (destinoStatus === "uso") registrarUso(novoItem, form.nome, form.data);
     }
 
     setForm({
@@ -356,29 +406,32 @@ export default function App() {
   ========================================================= */
 
   const toggleStatus = (id) => {
-    salvarHistorico(items);
+    const item = items.find((i) => i.id === id);
+    if (!item) return;
 
-    setItems(
-      items.map((i) => {
-        if (i.id !== id) return i;
+    if (item.status === "lavagem") {
+      // Ao entrar em uso, solicitar nome e data no formulário existente.
+      setTab("uso");
+      setForm({
+        numero: item.numero || "",
+        codigo: item.codigo || "",
+        tamanho: item.tamanho || "",
+        data: new Date().toISOString().slice(0, 10),
+        nome: "",
+      });
+      setEditingId(item.id);
+      setShowForm(true);
+      return;
+    }
 
-        let novoStatus = "estoque";
-
-        if (i.status === "estoque") {
-          novoStatus = "lavagem";
-        } else if (i.status === "lavagem") {
-          novoStatus = "uso";
-        } else if (i.status === "uso") {
-          novoStatus = "estoque";
-        }
-
-        return {
-          ...i,
-          status: novoStatus,
-          lastStatus: novoStatus,
-        };
-      })
-    );
+    salvarHistorico();
+    const novoStatus = item.status === "estoque" ? "lavagem" : "estoque";
+    setItems(items.map((i) => i.id === id ? {
+      ...i,
+      status: novoStatus,
+      lastStatus: novoStatus,
+      nome: novoStatus === "estoque" ? "" : i.nome,
+    } : i));
   };
 
   /* =========================================================
@@ -386,7 +439,7 @@ export default function App() {
   ========================================================= */
 
   const toggleP = (id) => {
-    salvarHistorico(items);
+    salvarHistorico();
 
     setItems(
       items.map((i) => {
@@ -419,7 +472,7 @@ export default function App() {
   ========================================================= */
 
   const toggleArmario = (id) => {
-    salvarHistorico(items);
+    salvarHistorico();
 
     setItems(
       items.map((i) => {
@@ -446,6 +499,7 @@ export default function App() {
       nome: item.nome || "",
     });
 
+    setTab(item.perdido ? "perdidos" : (item.status || "estoque"));
     setEditingId(item.id);
     setShowForm(true);
   };
@@ -470,7 +524,7 @@ export default function App() {
   const removeItem = (id) => {
     if (!confirm("Excluir item?")) return;
 
-    salvarHistorico(items);
+    salvarHistorico();
 
     setItems(items.filter((i) => i.id !== id));
   };
@@ -515,6 +569,8 @@ export default function App() {
     if (tab === "todos") {
       return true;
     }
+
+    if (tab === "historico") return false;
 
     return true;
   });
@@ -576,6 +632,27 @@ export default function App() {
         const perdidos = items.filter(
           (i) => i.perdido
         );
+
+        const writeUsageHistory = () => {
+          verificarPagina();
+          doc.setFontSize(14);
+          doc.setFont(undefined, "bold");
+          doc.text(`HISTÓRICO DE USO (${usageHistory.length})`, 10, y);
+          y += 8;
+          doc.setFontSize(9);
+          doc.setFont(undefined, "bold");
+          doc.text("Data / Código / Número / Nome / Tamanho", 10, y);
+          y += 6;
+          doc.setFont(undefined, "normal");
+          usageHistory.forEach((h) => {
+            verificarPagina();
+            const linha = `${safe(h.data)} / ${safe(h.codigo)} / ${safe(h.numero)} / ${safe(h.nome)} / ${safe(h.tamanho)}`;
+            const linhas = doc.splitTextToSize(linha, 185);
+            doc.text(linhas, 10, y);
+            y += 5 * linhas.length + 2;
+          });
+          y += 6;
+        };
 
         const drawWatermark = () => {
           try {
@@ -749,6 +826,10 @@ export default function App() {
           );
         }
 
+        if (tipoRelatorio === "historico") {
+          writeUsageHistory();
+        }
+
         if (tipoRelatorio === "todos") {
           write(
             "ESTOQUE",
@@ -773,6 +854,7 @@ export default function App() {
             perdidos,
             "perdidos"
           );
+          writeUsageHistory();
         }
 
         doc.save(
@@ -1005,6 +1087,15 @@ export default function App() {
             <span className="tab-icon">📋</span>
             <span>Todos</span>
             <b>{count.todos}</b>
+          </button>
+
+          <button
+            className={`tab-btn todos ${tab === "historico" ? "active" : ""}`}
+            onClick={() => { setTab("historico"); setSearch(""); setHistoryCodeFilter(""); }}
+          >
+            <span className="tab-icon">🕘</span>
+            <span>Histórico</span>
+            <b>{usageHistory.length}</b>
           </button>
         </div>
 
@@ -1447,6 +1538,20 @@ export default function App() {
                   </button>
                 )}
 
+                {/* HISTÓRICO INDIVIDUAL */}
+                <button
+                  className="item-action history-action"
+                  onClick={() => {
+                    setTab("historico");
+                    setSearch("");
+                    setHistoryCodeFilter(String(item.codigo || ""));
+                    setHistorySearch("");
+                  }}
+                  title="Ver histórico de uso deste macacão"
+                >
+                  🕘
+                </button>
+
                 {/* EDITAR */}
                 <button
                   className="item-action edit"
@@ -1472,6 +1577,63 @@ export default function App() {
             ))
           )}
         </div>
+
+        {tab === "historico" && (
+          <section className="history-panel">
+            <div className="history-header">
+              <div>
+                <span className="form-eyebrow">REGISTROS DE UTILIZAÇÃO</span>
+                <h2>Histórico de uso</h2>
+                <p>Consulte todas as pessoas que já utilizaram cada macacão.</p>
+              </div>
+              {historyCodeFilter && (
+                <button className="cancel-btn" onClick={() => setHistoryCodeFilter("")}>
+                  Mostrar todos os códigos
+                </button>
+              )}
+            </div>
+            <div className="history-search">
+              <input
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Pesquisar por código, nome ou número..."
+              />
+            </div>
+            {(() => {
+              const termo = historySearch.trim().toLowerCase();
+              const registros = usageHistory
+                .filter((h) => !historyCodeFilter || String(h.codigo || "").toLowerCase() === historyCodeFilter.toLowerCase())
+                .filter((h) => !termo ||
+                  String(h.codigo || "").toLowerCase().includes(termo) ||
+                  String(h.nome || "").toLowerCase().includes(termo) ||
+                  String(h.numero || "").toLowerCase().includes(termo))
+                .slice()
+                .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+              return registros.length ? (
+                <div className="history-list">
+                  {registros.map((h) => (
+                    <article className="history-entry" key={h.id}>
+                      <div className="history-entry-main">
+                        <strong>{h.codigo || "Sem código"}</strong>
+                        <span>Macacão nº {h.numero || "—"} · Tamanho {h.tamanho || "—"}</span>
+                      </div>
+                      <div className="history-entry-person">
+                        <strong>{h.nome}</strong>
+                        <span>{h.data ? new Date(`${h.data}T00:00:00`).toLocaleDateString("pt-BR") : "Data não informada"}</span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <div className="empty-icon">🕘</div>
+                  <h3>Nenhum registro encontrado</h3>
+                  <p>Os novos usos serão registrados quando um macacão for colocado em uso e salvo com o nome da pessoa.</p>
+                </div>
+              );
+            })()}
+          </section>
+        )}
       </div>
 
       {/* =====================================================
@@ -1567,6 +1729,16 @@ export default function App() {
                   <small>
                     {count.perdidos} macacões
                   </small>
+                </div>
+              </button>
+
+              <button
+                onClick={() => gerarPDF("historico")}
+              >
+                <span>🕘</span>
+                <div>
+                  <strong>Histórico de uso</strong>
+                  <small>{usageHistory.length} registros</small>
                 </div>
               </button>
 
