@@ -429,29 +429,40 @@ export default function App() {
     const item = items.find((i) => i.id === id);
     if (!item) return;
 
-    if (item.status === "lavagem") {
-      // Ao entrar em uso, solicitar nome e data no formulário existente.
-      setTab("uso");
-      setForm({
-        numero: item.numero || "",
-        codigo: item.codigo || "",
-        tamanho: item.tamanho || "",
-        data: new Date().toISOString().slice(0, 10),
-        nome: "",
-      });
-      setEditingId(item.id);
-      setShowForm(true);
-      return;
-    }
-
     salvarHistorico();
-    const novoStatus = item.status === "estoque" ? "lavagem" : "estoque";
-    setItems(items.map((i) => i.id === id ? {
-      ...i,
+
+    // Ciclo direto: Estoque -> Lavagem -> Em Uso -> Estoque.
+    // Entrar em "Em Uso" não abre mais o formulário automaticamente.
+    const novoStatus =
+      item.status === "estoque"
+        ? "lavagem"
+        : item.status === "lavagem"
+        ? "uso"
+        : "estoque";
+
+    const atualizado = {
+      ...item,
       status: novoStatus,
       lastStatus: novoStatus,
-      nome: novoStatus === "estoque" ? "" : i.nome,
-    } : i));
+      data:
+        novoStatus === "uso"
+          ? new Date().toISOString().slice(0, 10)
+          : item.data,
+      nome: novoStatus === "estoque" ? "" : (item.nome || ""),
+      devolvidoArmario: novoStatus === "uso" ? false : item.devolvidoArmario,
+    };
+
+    setItems(items.map((i) => i.id === id ? atualizado : i));
+
+    // Se já houver um nome, registra a retirada imediatamente.
+    // Se estiver vazio, você pode preencher depois pelo botão de edição (lápis).
+    if (novoStatus === "uso" && String(atualizado.nome || "").trim()) {
+      registrarUso(atualizado, atualizado.nome, atualizado.data);
+    }
+
+    if (novoStatus === "uso") {
+      setTab("uso");
+    }
   };
 
   /* =========================================================
