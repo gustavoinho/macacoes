@@ -387,12 +387,9 @@ export default function App() {
       };
       setItems(items.map((i) => i.id === editingId ? atualizado : i));
 
-      if (destinoStatus === "uso" && original?.status !== "uso") {
-        registrarUso(atualizado, form.nome, form.data);
-      } else if (destinoStatus === "uso" && original?.status === "uso" &&
-                 String(original?.nome || "").trim() !== String(form.nome || "").trim()) {
-        registrarUso(atualizado, form.nome, form.data);
-      }
+      // O histórico é registrado no momento da mudança para "Em Uso",
+      // após a confirmação do usuário. Editar o nome depois não cria
+      // um registro novo automaticamente.
 
       setEditingId(null);
     } else {
@@ -440,27 +437,46 @@ export default function App() {
         ? "uso"
         : "estoque";
 
+    const dataHoje = new Date().toISOString().slice(0, 10);
+    let nomeAtualizado = novoStatus === "estoque" ? "" : (item.nome || "");
+    let registrarNoHistorico = false;
+
+    // Ao entrar em "Em Uso", pergunta se a retirada deve ser registrada.
+    // Se confirmado, solicita o nome caso o item ainda não tenha um.
+    if (novoStatus === "uso") {
+      registrarNoHistorico = window.confirm(
+        "Deseja adicionar esta retirada ao Histórico de Uso?"
+      );
+
+      if (registrarNoHistorico) {
+        const nomeInformado = window.prompt(
+          "Nome da pessoa que está utilizando o macacão:",
+          String(item.nome || "")
+        );
+
+        if (nomeInformado === null || !nomeInformado.trim()) {
+          registrarNoHistorico = false;
+        } else {
+          nomeAtualizado = nomeInformado.trim();
+        }
+      }
+    }
+
     const atualizado = {
       ...item,
       status: novoStatus,
       lastStatus: novoStatus,
-      data:
-        novoStatus === "uso"
-          ? new Date().toISOString().slice(0, 10)
-          : item.data,
-      nome: novoStatus === "estoque" ? "" : (item.nome || ""),
+      data: novoStatus === "uso" ? dataHoje : item.data,
+      nome: nomeAtualizado,
       devolvidoArmario: novoStatus === "uso" ? false : item.devolvidoArmario,
     };
 
     setItems(items.map((i) => i.id === id ? atualizado : i));
 
-    // Se já houver um nome, registra a retirada imediatamente.
-    // Se estiver vazio, você pode preencher depois pelo botão de edição (lápis).
-    if (novoStatus === "uso" && String(atualizado.nome || "").trim()) {
-      registrarUso(atualizado, atualizado.nome, atualizado.data);
-    }
-
     if (novoStatus === "uso") {
+      if (registrarNoHistorico) {
+        registrarUso(atualizado, atualizado.nome, atualizado.data);
+      }
       setTab("uso");
     }
   };
@@ -558,6 +574,14 @@ export default function App() {
     salvarHistorico();
 
     setItems(items.filter((i) => i.id !== id));
+  };
+
+  // Exclui somente o registro selecionado do Histórico de Uso.
+  const removeUsageRecord = (id) => {
+    if (!window.confirm("Deseja excluir este registro do Histórico de Uso?")) return;
+
+    salvarHistorico();
+    setUsageHistory((prev) => prev.filter((registro) => registro.id !== id));
   };
 
   /* =========================================================
@@ -1652,6 +1676,25 @@ export default function App() {
                         <strong>{h.nome}</strong>
                         <span>{h.data ? new Date(`${h.data}T00:00:00`).toLocaleDateString("pt-BR") : "Data não informada"}</span>
                       </div>
+                      <button
+                        type="button"
+                        className="history-delete"
+                        onClick={() => removeUsageRecord(h.id)}
+                        title="Excluir somente este registro"
+                        aria-label={`Excluir registro de ${h.nome || "usuário"}, código ${h.codigo || "sem código"}`}
+                        style={{
+                          border: "none",
+                          borderRadius: "8px",
+                          padding: "8px 10px",
+                          background: "#fee2e2",
+                          color: "#b91c1c",
+                          cursor: "pointer",
+                          fontSize: "16px",
+                          flexShrink: 0,
+                        }}
+                      >
+                        🗑️
+                      </button>
                     </article>
                   ))}
                 </div>
